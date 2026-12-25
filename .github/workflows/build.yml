@@ -19,6 +19,9 @@ jobs:
     name: Build Universal FOSS Debug
     runs-on: ubuntu-latest
     if: github.actor != 'dependabot[bot]'
+    # writing is only for the release at the end, which only the efectos-dj branch makes
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
 
@@ -73,3 +76,19 @@ jobs:
           path: app/build/outputs/apk/universalFoss/debug/*.apk
           # a debug apk is only for trying the build, after a week it's just eating actions storage
           retention-days: 7
+
+      # the apk on its own, for phones that won't open the artifact's zip; one release, replaced by each build
+      - name: Publish test APK
+        if: github.ref == 'refs/heads/efectos-dj'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          apk=$(ls app/build/outputs/apk/universalFoss/debug/*.apk | head -n 1)
+          cp "$apk" mochy-efectos-dj.apk
+          gh release delete efectos-dj-prueba --yes --cleanup-tag || true
+          gh release create efectos-dj-prueba mochy-efectos-dj.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Mochy con efectos de DJ (prueba)" \
+            --notes "Version de prueba, no oficial, con efectos de DJ. Forked from Mochy Music by realidkroo: https://github.com/realidkroo/mochy-music (GPL-3.0). Codigo de esta version: commit $GITHUB_SHA."
