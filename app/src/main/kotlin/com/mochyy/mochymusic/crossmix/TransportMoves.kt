@@ -2,12 +2,16 @@ package com.mochyy.mochymusic.crossmix
 
 import com.mochyy.mochymusic.constants.TransportEffect
 import kotlin.math.PI
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 // rewind and tape stop read back through what just played, which only holds about 8 seconds
 private const val RewindMaxMs = 2_500f
 private const val TapeStopMaxMs = 3_000f
+private const val LoopRollMaxMs = 2_400f
+// one turn around the listener takes about this long
+private const val SpinTurnMs = 2_000f
 
 // one side of a pause, play or skip fade at progress p (0..1 across lengthMs), drawn with crossmix's own effects
 fun TransportEffect.evaluate(role: CrossmixRole, p: Float, lengthMs: Float, out: FxParams) {
@@ -90,6 +94,99 @@ fun TransportEffect.evaluate(role: CrossmixRole, p: Float, lengthMs: Float, out:
             out.lowCutHz = sweepDown(smooth(t), 1_400f, 0f)
             out.resonance = 0.707f + 0.35f * sin(PI.toFloat() * t)
             out.gain = smooth(ramp(t, 0f, 0.5f))
+        }
+
+        TransportEffect.LOOP_ROLL -> if (leaving) {
+            // the last moment caught in a loop that halves four times, half a beat down to a sixteenth of one
+            val rollStart = 1f - min(LoopRollMaxMs / lengthMs, 0.75f)
+            val roll = ramp(t, rollStart, 1f)
+            if (roll > 0f) {
+                val step = (roll * 4f).toInt().coerceIn(0, 3)
+                out.deck = FxParams.Deck.Loop
+                out.deckAmount = 0.5f / (1 shl step)
+                out.deckMark = rollStart + (1f - rollStart) * step / 4f
+            }
+            out.lowCutHz = sweepUp(roll, 20f, 900f)
+            out.gain = 1f - smooth(ramp(t, 0.8f, 1f))
+        } else {
+            // lands like a drop: in quickly, the bass a moment behind
+            out.gain = smooth(ramp(t, 0f, 0.3f))
+            out.lowCutHz = sweepDown(ramp(t, 0f, 0.4f), 400f, 0f)
+        }
+
+        TransportEffect.GATE -> {
+            // chopped in time with the song: the slices thin out as it leaves and fill in as it arrives
+            val chop = if (leaving) smooth(ramp(t, 0f, 0.3f)) else 1f - smooth(ramp(t, 0.5f, 0.95f))
+            out.gateDivision = 4f
+            out.gateDepth = 0.95f * chop
+            out.gateDuty = if (leaving) 0.7f - 0.4f * t else 0.4f + 0.5f * t
+            out.gain = if (leaving) 1f - smooth(ramp(t, 0.5f, 1f)) else smooth(ramp(t, 0f, 0.6f))
+        }
+
+        TransportEffect.FLANGER -> {
+            // the jet-plane whoosh
+            out.flangerMix = if (leaving) 0.9f * smooth(ramp(t, 0f, 0.35f)) else 0.9f * (1f - smooth(ramp(t, 0.4f, 1f)))
+            out.flangerRateHz = 0.4f
+            out.gain = if (leaving) 1f - smooth(ramp(t, 0.45f, 1f)) else smooth(ramp(t, 0f, 0.6f))
+        }
+
+        TransportEffect.HIGH_PASS -> if (leaving) {
+            // the bass goes first and the rest lifts away after it
+            out.lowCutHz = sweepUp(smooth(t), 20f, 3_500f)
+            out.resonance = 0.707f + 0.4f * sin(PI.toFloat() * t)
+            out.gain = 1f - smooth(ramp(t, 0.6f, 1f))
+        } else {
+            out.highCutHz = sweepUp(smooth(t), 400f, FxParams.OpenHz)
+            out.resonance = 0.707f + 0.4f * sin(PI.toFloat() * t)
+            out.gain = smooth(ramp(t, 0f, 0.5f))
+        }
+
+        TransportEffect.DUB_ECHO -> {
+            // long dark repeats thrown from side to side
+            out.echoPingPong = true
+            out.echoBeats = 0.5f
+            out.echoTone = 0.25f
+            if (leaving) {
+                out.gain = 1f - smooth(ramp(t, 0.05f, 0.55f))
+                out.echoSend = 0.9f * smooth(ramp(t, 0f, 0.3f)) * (1f - smooth(ramp(t, 0.55f, 0.85f)))
+                out.echoFeedback = 0.75f
+                out.reverbSend = 0.2f * smooth(ramp(t, 0.1f, 0.6f)) * (1f - smooth(ramp(t, 0.6f, 0.9f)))
+            } else {
+                out.gain = smooth(ramp(t, 0f, 0.7f))
+                out.echoSend = 0.6f * smooth(ramp(t, 0f, 0.15f)) * (1f - smooth(ramp(t, 0.2f, 0.8f)))
+                out.echoFeedback = 0.5f
+            }
+        }
+
+        TransportEffect.RISER -> if (leaving) {
+            // a rush of noise climbing over the song as its bass drains away
+            out.noiseLevel = 0.25f * smooth(ramp(t, 0.05f, 0.8f)) * (1f - smooth(ramp(t, 0.85f, 1f)))
+            out.noiseHz = sweepUp(t, 350f, 9_000f)
+            out.lowCutHz = sweepUp(ramp(t, 0.1f, 1f), 20f, 1_100f)
+            out.gain = 1f - smooth(ramp(t, 0.5f, 1f))
+        } else {
+            // and the same rush falling away as the next one lands
+            out.noiseLevel = 0.12f * smooth(ramp(t, 0f, 0.1f)) * (1f - smooth(ramp(t, 0.1f, 0.7f)))
+            out.noiseHz = sweepDown(ramp(t, 0f, 0.7f), 7_000f, 300f)
+            out.gain = smooth(ramp(t, 0f, 0.4f))
+        }
+
+        TransportEffect.BITCRUSH -> if (leaving) {
+            // falls apart into an old game console
+            out.crush = 0.75f * smooth(ramp(t, 0f, 0.7f))
+            out.highCutHz = sweepDown(ramp(t, 0.2f, 1f), FxParams.OpenHz, 3_000f)
+            out.gain = 1f - smooth(ramp(t, 0.4f, 1f))
+        } else {
+            out.crush = 0.6f * (1f - smooth(ramp(t, 0.1f, 0.85f)))
+            out.gain = smooth(ramp(t, 0f, 0.6f))
+        }
+
+        TransportEffect.SPIN_8D -> {
+            // circles the listener, best on headphones; t runs 0..1, so a turn is a share of the fade
+            out.orbit = if (leaving) 0.9f * smooth(ramp(t, 0f, 0.25f)) else 0.9f * (1f - smooth(ramp(t, 0.5f, 1f)))
+            out.orbitBeats = 1f / max(1f, lengthMs / SpinTurnMs)
+            out.reverbSend = if (leaving) 0.3f * smooth(ramp(t, 0f, 0.5f)) else 0.25f * smooth(ramp(t, 0f, 0.15f)) * (1f - smooth(ramp(t, 0.3f, 1f)))
+            out.gain = if (leaving) 1f - smooth(ramp(t, 0.4f, 1f)) else smooth(ramp(t, 0f, 0.6f))
         }
     }
 }

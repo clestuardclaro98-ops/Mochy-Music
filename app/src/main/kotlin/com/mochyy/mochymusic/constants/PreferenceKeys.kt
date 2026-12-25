@@ -411,6 +411,14 @@ enum class TransportEffect(val label: String) {
     FAR_AWAY("Fade to far"),
     REVERB("Reverb wash"),
     FILTER("Filter sweep"),
+    LOOP_ROLL("Loop roll"),
+    GATE("Trance gate"),
+    FLANGER("Flanger"),
+    HIGH_PASS("High-pass lift"),
+    DUB_ECHO("Dub echo"),
+    RISER("Noise riser"),
+    BITCRUSH("Bitcrush"),
+    SPIN_8D("8D spin"),
 }
 
 val MaxImageCacheSizeKey = intPreferencesKey("maxImageCacheSize")

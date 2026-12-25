@@ -38,6 +38,10 @@ class TransportMovesTest {
                 assertTrue("$name in ends unfiltered", p.lowCutHz < 1f && p.highCutHz >= FxParams.OpenHz - 1f)
                 assertEquals("$name in ends uncrushed", 0f, p.crush, 1e-3f)
                 assertEquals("$name in ends on the live deck", FxParams.Deck.Live, p.deck)
+                assertEquals("$name in ends ungated", 0f, p.gateDepth, 1e-3f)
+                assertEquals("$name in ends without flanger", 0f, p.flangerMix, 1e-3f)
+                assertEquals("$name in ends without noise", 0f, p.noiseLevel, 1e-3f)
+                assertEquals("$name in ends centred", 0f, p.orbit, 1e-3f)
 
                 for (step in 0..100) {
                     for (role in CrossmixRole.entries) {

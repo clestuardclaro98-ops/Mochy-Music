@@ -277,6 +277,31 @@ private fun redShape(effect: TransportEffect, u: Float, plain: Float): Float {
         TransportEffect.REVERB -> plain * 0.8f + 0.2f * smooth(((u - 0.3f) / 1.2f).coerceIn(0f, 1f))
         // the resonance swelling just before it closes
         TransportEffect.FILTER -> plain - 0.16f * bump(u, 0.36f, 0.1f)
+        // steps that get shorter, like the loop halving
+        TransportEffect.LOOP_ROLL -> when {
+            t < 0.4f -> 0f
+            t < 0.65f -> 0.25f
+            t < 0.82f -> 0.5f
+            t < 0.93f -> 0.75f
+            else -> 1f
+        }
+        // chopped into slices
+        TransportEffect.GATE -> plain + (1f - plain) * 0.45f * if (t > 0f && t < 1f && (t * 8f) % 1f > 0.5f) 1f else 0f
+        // a slow wave riding the fade
+        TransportEffect.FLANGER -> plain + 0.1f * sin(u * 4f * PI.toFloat()) * bump(u, 0.5f, 0.45f)
+        // holds on, then lifts away late
+        TransportEffect.HIGH_PASS -> smooth(t * t)
+        // fewer, bigger bounces than the plain echo
+        TransportEffect.DUB_ECHO -> {
+            val after = (u - 0.5f).coerceAtLeast(0f)
+            plain - 0.34f * exp(-2f * after) * abs(sin(after * 5f * PI.toFloat()))
+        }
+        // climbs before it lets go
+        TransportEffect.RISER -> plain - 0.3f * bump(u, 0.55f, 0.24f)
+        // the curve in blocky steps
+        TransportEffect.BITCRUSH -> (plain * 6f).roundToInt() / 6f
+        // round and round
+        TransportEffect.SPIN_8D -> plain + 0.14f * sin(u * 6f * PI.toFloat()) * bump(u, 0.5f, 0.4f)
     }
 }
 
