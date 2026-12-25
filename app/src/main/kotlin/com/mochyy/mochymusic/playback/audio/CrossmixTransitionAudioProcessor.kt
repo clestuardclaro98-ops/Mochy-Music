@@ -347,6 +347,12 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         private var noiseSeed = 0x2545F491
         private var gateLevel = 1f
 
+        // the mixer's own sounds: up to three oscillators, the level and pitch gliding to the block's targets
+        private var synthLevel = 0f
+        private var synthHz = 800f
+        private val synthPhase = FloatArray(3)
+        private var synthTone = 0f
+
         // the deck: where in the recording we're reading
         private var deckMode = FxParams.Deck.Live
         private var readHead = 0.0
@@ -427,6 +433,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             duck = 1f
             started = false
             gateLevel = 1f
+            synthLevel = 0f; synthTone = 0f; synthPhase.fill(0f)
         }
 
         fun resetForNewScript(keepDelayAndHistory: Boolean) {
@@ -446,6 +453,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             finishMix = 0f
             outFade = 1f
             gateLevel = 1f
+            synthLevel = 0f; synthTone = 0f; synthPhase.fill(0f)
             crushCounter = 0f
             if (!keepDelayAndHistory) {
                 historyL.fill(0f); historyR.fill(0f)
@@ -554,6 +562,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             val echoT = params.echoSend; val reverbT = params.reverbSend
             val flangerT = params.flangerMix; val crushT = params.crush; val widthT = params.width
             val noiseT = params.noiseLevel
+            val synthT = params.synthLevel; val synthHzT = params.synthHz
+            if (synthLevel < 0.0001f) synthHz = synthHzT
             val orbitAngle = if (params.orbit > 0f && !beat.isNaN()) {
                 (params.orbit * sin(2.0 * PI * beat / params.orbitBeats)).toFloat()
             } else 0f
@@ -730,9 +740,20 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     gate = gateLevel
                 }
 
-                val sendL = l; val sendR = r
+                var sendL = l; var sendR = r
                 var mixL = l * gain * gate
                 var mixR = r * gain * gate
+
+                // a sound of its own can have the echo to itself, so the song under it stays clear
+                synthLevel += (synthT - synthLevel) * inv * 4f
+                if (synthT > 0f || synthLevel > 0.0001f) {
+                    synthHz += (synthHzT - synthHz) * inv * 4f
+                    val sound = synthSample(params.synth, synthHz / sr) * synthLevel
+                    if (params.synthEcho) { sendL = sound; sendR = sound }
+                    mixL += sound; mixR += sound
+                } else if (params.synthEcho) {
+                    sendL = 0f; sendR = 0f
+                }
 
                 // beat-synced echo: dark or bright repeats, optionally bouncing side to side
                 if (echoSend > 0.0005f || echoL.isNotEmpty() && abs(echoToneL) > 1e-6f) {
@@ -845,6 +866,39 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     if (deckMode != FxParams.Deck.Scratch) { scratchBehind = scratchTarget; deckMode = FxParams.Deck.Scratch; deckFade = 0f }
                 }
             }
+        }
+
+        // cycles per sample in, one sample out, about -1..1
+        private fun synthSample(kind: FxParams.Synth, step: Float): Float {
+            fun advance(n: Int, by: Float): Float {
+                synthPhase[n] += by
+                if (synthPhase[n] >= 1f) synthPhase[n] -= 1f
+                return synthPhase[n]
+            }
+            return when (kind) {
+                FxParams.Synth.Sub -> sin(2f * PI.toFloat() * advance(0, step))
+                FxParams.Synth.Laser -> sin(2f * PI.toFloat() * advance(0, step)).let { it * (1.4f - 0.4f * it * it) }
+                // a rounded square, the hollow buzz of a dub siren
+                FxParams.Synth.Siren -> sin(2f * PI.toFloat() * advance(0, step)).let { 1.25f * it / (0.25f + abs(it)) }
+                // three horns blown together, the raw saws rounded off a little
+                FxParams.Synth.Horn -> {
+                    var chord = 0f
+                    for (n in 0 until 3) {
+                        val by = step * HornRatios[n]
+                        chord += saw(advance(n, by), by)
+                    }
+                    synthTone += 0.45f * (chord - synthTone)
+                    synthTone / (0.6f + abs(synthTone) * 0.7f)
+                }
+            }
+        }
+
+        // a saw with its jump smoothed over two samples, so it doesn't whistle
+        private fun saw(phase: Float, step: Float): Float {
+            var x = 2f * phase - 1f
+            if (phase < step) { val t = phase / step; x -= t + t - t * t - 1f }
+            else if (phase > 1f - step) { val t = (phase - 1f) / step; x -= t * t + t + t + 1f }
+            return x
         }
 
         private fun readHistory(buffer: FloatArray, position: Double): Float {
@@ -1004,6 +1058,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         const val ButterworthQ1 = 0.5412f
         const val ButterworthQ2 = 1.3066f
         const val Denormal = 1e-20f
+        // a major chord, a touch out of tune as real horns are
+        val HornRatios = floatArrayOf(1f, 1.262f, 1.505f)
         val Sqrt2 = sqrt(2f)
     }
 }

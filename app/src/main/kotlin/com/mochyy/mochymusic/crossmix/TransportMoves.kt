@@ -220,5 +220,49 @@ fun TransportEffect.evaluate(role: CrossmixRole, p: Float, lengthMs: Float, out:
                 if (wash) out.highCutHz = sweepUp(ramp(t, end - 0.15f, min(end + 0.15f, 1f)), 2_000f, FxParams.OpenHz)
             }
         }
+
+        TransportEffect.SIREN, TransportEffect.AIR_HORN, TransportEffect.LASER, TransportEffect.SUB_DROP -> {
+            // the sound over the change of songs: soon after the press, at its own speed whatever the length
+            val soundMs = when (this) {
+                TransportEffect.SIREN -> 2_400f
+                TransportEffect.AIR_HORN -> 1_700f
+                TransportEffect.LASER -> 1_200f
+                else -> 2_000f
+            }
+            val start = min(ScratchDelayMs / lengthMs, 0.15f)
+            val end = min((ScratchDelayMs + soundMs) / lengthMs, 0.75f)
+            if (leaving) {
+                val ms = (t - start) * lengthMs
+                val open = ramp(ms, 0f, 15f) * (1f - ramp(t, end - 0.02f, end))
+                when (this) {
+                    TransportEffect.SIREN -> {
+                        out.siren(ms, open)
+                        out.throwEcho(if (t > start) 0.45f * (1f - ramp(t, end - 0.02f, end)) else 0f)
+                    }
+                    // the club call: three short blasts and a long one
+                    TransportEffect.AIR_HORN -> out.horn(open * if (ms < 600f) 1f - ramp(ms % 200f, 135f, 150f) + ramp(ms % 200f, 185f, 200f) else 1f)
+                    TransportEffect.LASER -> {
+                        val shot = (ms.coerceAtLeast(0f) % 300f) / 300f
+                        out.synth = FxParams.Synth.Laser
+                        out.synthLevel = 0.28f * open * ramp(shot, 0f, 0.03f) * (1f - ramp(shot, 0.6f, 0.9f))
+                        out.synthHz = sweepDown(ramp(shot, 0f, 0.8f), 3_600f, 220f)
+                        out.throwEcho(if (t > start) 0.35f * (1f - ramp(t, end - 0.02f, end)) else 0f)
+                    }
+                    else -> {
+                        // high enough to be felt on a phone's own speaker before it goes under
+                        val fall = ramp(t, start, end)
+                        out.synth = FxParams.Synth.Sub
+                        out.synthLevel = 0.38f * open * (1f - smooth(ramp(fall, 0.6f, 1f)))
+                        out.synthHz = sweepDown(fall, 260f, 42f)
+                        out.noiseLevel = 0.2f * open * (1f - smooth(ramp(fall, 0f, 0.5f)))
+                        out.noiseHz = sweepDown(fall, 3_000f, 200f)
+                    }
+                }
+                // the old song steps back for the sound and is gone by the end of it
+                out.gain = 1f - 0.5f * smooth(ramp(t, start, start + 0.05f)) - 0.5f * smooth(ramp(t, start + (end - start) * 0.4f, end))
+            } else {
+                out.gain = 0.35f * smooth(ramp(t, 0f, start)) + 0.65f * smooth(ramp(t, end - 0.1f, end + 0.05f))
+            }
+        }
     }
 }

@@ -10,7 +10,7 @@
     <string name="xmix_manual_desc">Set custom crossfade</string>
     <string name="xmix_length">Length</string>
     <string name="xmix_crossmix">CrossMix</string>
-    <string name="xmix_crossmix_desc">DJ-style: reads each song\'s tempo, beats, key, energy and where its voice is, then picks the one of 32 transitions that fits, so two voices never sing over each other</string>
+    <string name="xmix_crossmix_desc">DJ-style: reads each song\'s tempo, beats, key, energy and where its voice is, then picks the one of 35 transitions that fits, so two voices never sing over each other</string>
     <string name="xmix_crossmix_desc_unavailable">Still being tuned, so it can\'t be turned on yet. DJ-style mixes that read each song\'s tempo, beats, key and voice</string>
     <string name="xmix_gapless">Keep gapless albums intact</string>
     <string name="xmix_in_progress">In progress</string>

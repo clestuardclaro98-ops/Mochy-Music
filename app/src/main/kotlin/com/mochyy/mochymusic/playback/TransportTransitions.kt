@@ -127,7 +127,7 @@ class TransportTransitions(
         stopFade(keepVolume = true)
         val anchor = player.currentPosition
         val songId = player.currentMediaItem?.mediaId
-        val processor = armOut(player, lengthMs)
+        val processor = if (effect.skipOnly) null else armOut(player, lengthMs)
         pauseAnchorMs = anchor
         phase = Phase.Pausing
         _playIntent.value = false
@@ -169,7 +169,7 @@ class TransportTransitions(
         // the effect starts where the song will really play from, so a finished queue is rewound first
         readyToPlay(player)
         // coming back mid-pause is a plain swell: an entrance effect would start from silence and dip
-        if (resumingFrom == 0f) armIn(player, length)
+        if (resumingFrom == 0f && !effect.skipOnly) armIn(player, length)
         player.playWhenReady = true
         fadeIn(player, length, resumingFrom)
     }

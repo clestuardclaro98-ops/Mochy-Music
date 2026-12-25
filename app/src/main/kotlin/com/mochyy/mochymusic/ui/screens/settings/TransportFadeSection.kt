@@ -307,6 +307,14 @@ private fun redShape(effect: TransportEffect, u: Float, plain: Float): Float {
         // the strokes, then the long soft tail of the wash
         TransportEffect.SCRATCH_WASH -> plain * 0.8f + 0.2f * smooth(((u - 0.3f) / 1.2f).coerceIn(0f, 1f)) +
             0.22f * sin(u * 14f * PI.toFloat()) * bump(u, 0.35f, 0.26f)
+        // up and down
+        TransportEffect.SIREN -> plain + 0.26f * sin(u * 8f * PI.toFloat()) * bump(u, 0.45f, 0.34f)
+        // three short blasts and a long one
+        TransportEffect.AIR_HORN -> plain - 0.3f * if (t in 0.1f..0.16f || t in 0.22f..0.28f || t in 0.34f..0.4f || t in 0.46f..0.85f) 1f else 0f
+        // shots falling away
+        TransportEffect.LASER -> plain - 0.3f * (1f - (t * 4f) % 1f) * bump(u, 0.45f, 0.4f)
+        // a long fall
+        TransportEffect.SUB_DROP -> t * t
     }
 }
 

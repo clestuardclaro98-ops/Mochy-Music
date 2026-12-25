@@ -44,6 +44,7 @@ class TransportMovesTest {
                 assertEquals("$name in ends without flanger", 0f, p.flangerMix, 1e-3f)
                 assertEquals("$name in ends without noise", 0f, p.noiseLevel, 1e-3f)
                 assertEquals("$name in ends centred", 0f, p.orbit, 1e-3f)
+                assertEquals("$name in makes no sound of its own", 0f, p.synthLevel, 0f)
 
                 for (step in 0..100) {
                     for (role in CrossmixRole.entries) {

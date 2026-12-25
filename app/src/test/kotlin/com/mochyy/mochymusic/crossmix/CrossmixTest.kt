@@ -496,12 +496,14 @@ class CrossmixTest {
             assertTrue("$name out space before", p.pan == 0f && p.width == 1f && p.orbit == 0f)
             assertTrue("$name out bands before", p.lowBand == 1f && p.midBand == 1f && p.highBand == 1f && p.bassCut == 0f)
             assertEquals("$name out deck before", FxParams.Deck.Live, p.deck)
+            assertEquals("$name out sound before", 0f, p.synthLevel, 0f)
 
             style.evaluate(CrossmixRole.Incoming, -0.25f, length.toFloat(), style.swapAt(length).toFloat(), variation, p)
             assertEquals("$name in before entry", 0f, p.gain, 0f)
 
             style.evaluate(CrossmixRole.Outgoing, length + style.tailBeats + 1f, length.toFloat(), style.swapAt(length).toFloat(), variation, p)
             assertTrue("$name out gain after ${p.gain}", p.gain < 1e-3f)
+            assertEquals("$name out sound after", 0f, p.synthLevel, 0f)
             assertTrue("$name out still feeding effects", p.echoSend == 0f && p.reverbSend == 0f && p.noiseLevel < 1e-4f)
 
             style.evaluate(CrossmixRole.Incoming, length + 8f, length.toFloat(), style.swapAt(length).toFloat(), variation, p)
@@ -645,7 +647,8 @@ class CrossmixTest {
         for (style in listOf(
             CrossmixStyle.PhaserGlide, CrossmixStyle.FilterSweep, CrossmixStyle.EchoOut,
             CrossmixStyle.ScratchDrop, CrossmixStyle.TransformerScratch, CrossmixStyle.ScratchRewind,
-            CrossmixStyle.ScratchIn, CrossmixStyle.BeatJuggle,
+            CrossmixStyle.ScratchIn, CrossmixStyle.BeatJuggle, CrossmixStyle.ScratchWash,
+            CrossmixStyle.SirenDrop, CrossmixStyle.AirHornDrop,
         )) {
             val plan = CrossmixPlanner.plan(
                 CrossmixTrackInput("a", 200_000L, outgoingTrack, null),

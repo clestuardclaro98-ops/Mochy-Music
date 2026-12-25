@@ -51,6 +51,12 @@ class FxParams {
     var orbitBeats = 8f
     var noiseLevel = 0f
     var noiseHz = 1_000f
+    /** a sound of the mixer's own over the song, made here rather than played from a file */
+    var synth = Synth.Siren
+    var synthLevel = 0f
+    var synthHz = 800f
+    /** the echo takes only the mixer's own sound, never the song under it */
+    var synthEcho = false
     var deck = Deck.Live
     /** spin-back and tape-stop: 0..1 through the move. loop roll: the loop length in beats. scratch: how far behind the live sound the needle is, in transition beats */
     var deckAmount = 0f
@@ -66,10 +72,13 @@ class FxParams {
         flangerMix = 0f; flangerRateHz = 0.3f; crush = 0f
         pan = 0f; width = 1f; orbit = 0f; orbitBeats = 8f
         noiseLevel = 0f; noiseHz = 1_000f
+        synth = Synth.Siren; synthLevel = 0f; synthHz = 800f; synthEcho = false
         deck = Deck.Live; deckAmount = 0f; deckMark = 0f
     }
 
     enum class Deck { Live, Loop, SpinBack, TapeStop, Scratch }
+
+    enum class Synth { Siren, Horn, Laser, Sub }
 
     companion object {
         const val OpenHz = 20_000f
@@ -125,7 +134,10 @@ enum class CrossmixStyle(
     TransformerScratch(R.string.s3_crossmix_style_transformer_scratch, false, true, intArrayOf(4, 8)),
     ScratchRewind(R.string.s3_crossmix_style_scratch_rewind, false, true, intArrayOf(4, 8)),
     ScratchIn(R.string.s3_crossmix_style_scratch_in, false, true, intArrayOf(4, 8), tailBeats = 8),
-    BeatJuggle(R.string.s3_crossmix_style_beat_juggle, true, false, intArrayOf(8, 16));
+    BeatJuggle(R.string.s3_crossmix_style_beat_juggle, true, false, intArrayOf(8, 16)),
+    ScratchWash(R.string.s3_crossmix_style_scratch_wash, false, true, intArrayOf(4, 8), tailBeats = 8),
+    SirenDrop(R.string.s3_crossmix_style_siren, false, true, intArrayOf(4, 8), tailBeats = 8),
+    AirHornDrop(R.string.s3_crossmix_style_air_horn, false, true, intArrayOf(4, 8), tailBeats = 6);
 
     val label: String get() = runCatching { App.string(labelRes) }.getOrDefault(name)
 
@@ -498,6 +510,37 @@ enum class CrossmixStyle(
                 }
                 out.gain = if (outgoing) fadeOut(next) else fadeIn(next)
             }
+
+            ScratchWash -> if (outgoing) {
+                // the scratch drop inside a room that rings on over the next song
+                val e = beat - (length - 4f)
+                if (e > 0f) out.scratch(e + if (e < 1f) stroke(e, 0.5f, 1f) else stroke(e, 0.35f, 2f))
+                out.reverbSend = 0.6f * ramp(e, 0f, 3f) * cutAt(beat, length + 0.01f)
+                out.reverbSize = 0.9f
+                out.gain = cutAt(beat, length)
+            } else {
+                out.gain = entry(beat, length, 0.06f)
+            }
+
+            SirenDrop -> if (outgoing) {
+                // a dub siren wailing over the last bar while the bass drains away, cut into its own echo
+                val e = beat - (length - 4f)
+                out.siren(e / 4f * 2_400f, ramp(e, 0f, 0.25f) * cutAt(beat, length))
+                if (e > 0f) out.throwEcho(0.5f * cutAt(beat, length + 0.01f))
+                out.lowCutHz = sweepUp(ramp(e, 0f, 4f), 20f, 900f)
+                out.gain = cutAt(beat, length)
+            } else {
+                out.gain = entry(beat, length, 0.06f)
+            }
+
+            AirHornDrop -> if (outgoing) {
+                // three short blasts into the drop and the long one on it, over the next song
+                val e = beat - (length - 1.5f)
+                out.horn((if (e < 1.5f) stab(e % 0.5f, 0f, 0.38f) * ramp(e, 0f, 0.02f) else ramp(e, 1.5f, 1.54f) * (1f - ramp(e, 3f, 3.2f))))
+                out.gain = cutAt(beat, length)
+            } else {
+                out.gain = entry(beat, length, 0.06f)
+            }
         }
         // only one kick at a time: the low end changes hands over half a beat that ends on the swap, where the next song lands
         if (!entersAtEnd) {
@@ -562,6 +605,30 @@ fun FxParams.recede(distance: Float, side: Float, room: Float = 1f) {
     width *= 1f - 0.8f * d
     pan = (pan + side * 0.6f * d).coerceIn(-1f, 1f)
     reverbSend = max(reverbSend, 0.3f * room * d)
+}
+
+/** a dub siren ms into its wail: up and down a little over once a second, climbing as it goes */
+internal fun FxParams.siren(ms: Float, level: Float) {
+    synth = FxParams.Synth.Siren
+    synthLevel = 0.3f * level
+    synthHz = 750f * 2f.pow(0.55f * sin(2f * PI.toFloat() * ms.coerceAtLeast(0f) / 800f) + ms.coerceAtLeast(0f) / 8_000f)
+}
+
+internal fun FxParams.horn(level: Float) {
+    synth = FxParams.Synth.Horn
+    synthLevel = 0.34f * level
+    // each blast bends up into its note
+    synthHz = 415f + 30f * level
+}
+
+/** repeats thrown from side to side, for a sound to ring out in */
+internal fun FxParams.throwEcho(send: Float) {
+    synthEcho = true
+    echoPingPong = true
+    echoBeats = 0.5f
+    echoFeedback = 0.5f
+    echoTone = 0.5f
+    echoSend = send
 }
 
 /** the hand on the record: plays from this many transition beats behind the live sound */
