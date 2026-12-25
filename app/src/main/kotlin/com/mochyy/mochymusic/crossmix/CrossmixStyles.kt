@@ -52,7 +52,7 @@ class FxParams {
     var noiseLevel = 0f
     var noiseHz = 1_000f
     var deck = Deck.Live
-    /** spin-back and tape-stop: 0..1 through the move. loop roll: the loop length in beats */
+    /** spin-back and tape-stop: 0..1 through the move. loop roll: the loop length in beats. scratch: how far behind the live sound the needle is, in transition beats */
     var deckAmount = 0f
     /** loop roll: the beat (in transition beats) the current loop started on */
     var deckMark = 0f
@@ -69,7 +69,7 @@ class FxParams {
         deck = Deck.Live; deckAmount = 0f; deckMark = 0f
     }
 
-    enum class Deck { Live, Loop, SpinBack, TapeStop }
+    enum class Deck { Live, Loop, SpinBack, TapeStop, Scratch }
 
     companion object {
         const val OpenHz = 20_000f
@@ -119,7 +119,13 @@ enum class CrossmixStyle(
     BreakdownBridge(R.string.s3_crossmix_style_breakdown_bridge, false, false, intArrayOf(16, 24), tailBeats = 4),
     ThunderDrop(R.string.s3_crossmix_style_thunder_drop, false, true, intArrayOf(8, 16), tailBeats = 12, use = StyleUse.Lift),
     FarAway(R.string.s3_crossmix_style_far_away, false, false, intArrayOf(8, 16), tailBeats = 8, use = StyleUse.Everyday),
-    Dampen(R.string.s3_crossmix_style_dampen, false, false, intArrayOf(8, 16), tailBeats = 6, use = StyleUse.Everyday);
+    Dampen(R.string.s3_crossmix_style_dampen, false, false, intArrayOf(8, 16), tailBeats = 6, use = StyleUse.Everyday),
+    // only ever picked by hand: the planner has no way to tell when a scratch would suit
+    ScratchDrop(R.string.s3_crossmix_style_scratch_drop, false, true, intArrayOf(4, 8)),
+    TransformerScratch(R.string.s3_crossmix_style_transformer_scratch, false, true, intArrayOf(4, 8)),
+    ScratchRewind(R.string.s3_crossmix_style_scratch_rewind, false, true, intArrayOf(4, 8)),
+    ScratchIn(R.string.s3_crossmix_style_scratch_in, false, true, intArrayOf(4, 8), tailBeats = 8),
+    BeatJuggle(R.string.s3_crossmix_style_beat_juggle, true, false, intArrayOf(8, 16));
 
     val label: String get() = runCatching { App.string(labelRes) }.getOrDefault(name)
 
@@ -425,6 +431,73 @@ enum class CrossmixStyle(
                 out.gain = entry(beat, length, 0.03f)
                 out.lowBand = 1f + 0.25f * (1f - ramp(beat, length, length + 1f))
             }
+
+            ScratchDrop -> if (outgoing) {
+                // four beats on one spot of the record: a slow stroke, then doubles, then a flurry into the drop
+                val e = beat - (length - 4f)
+                if (e > 0f) {
+                    out.scratch(e + when {
+                        e < 1f -> stroke(e, 0.5f, 1f)
+                        e < 3f -> stroke(e, 0.35f, 2f)
+                        else -> stroke(e, 0.18f, 4f)
+                    })
+                }
+                out.gain = cutAt(beat, length)
+            } else {
+                out.gain = entry(beat, length, 0.06f)
+            }
+
+            TransformerScratch -> if (outgoing) {
+                // long strokes with the fader clicked open and shut over them
+                val e = beat - (length - 4f)
+                if (e > 0f) {
+                    out.scratch(e + stroke(e, 0.55f, 1f))
+                    out.gateDivision = 4f
+                    out.gateDuty = 0.55f
+                    out.gateDepth = 0.95f * ramp(e, 0f, 0.25f)
+                }
+                out.gain = cutAt(beat, length)
+            } else {
+                out.gain = entry(beat, length, 0.06f)
+            }
+
+            ScratchRewind -> if (outgoing) {
+                // two beats of scratching, then the record is thrown back
+                val e = beat - (length - 4f)
+                if (e > 0f) {
+                    val thrown = 1f - ramp(e, 2f, 4f)
+                    out.scratch(e + (if (e < 2f) stroke(e, 0.35f, 2f) else 0f) + 2.5f * (1f - thrown * thrown))
+                }
+                out.highCutHz = sweepDown(ramp(e, 2f, 4f), OpenHz, 3_500f)
+                out.gain = cutAt(beat, length)
+            } else {
+                out.gain = entry(beat, length, 0.06f)
+            }
+
+            ScratchIn -> if (outgoing) {
+                // this one is cut into an echo, and the next is scratched in over it
+                out.echoBeats = 0.5f
+                out.echoSend = 0.8f * ramp(beat, length - 1f, length - 0.05f) * cutAt(beat, length + 0.01f).coerceAtLeast(0f)
+                out.echoFeedback = 0.5f
+                out.echoTone = 0.5f
+                out.gain = cutAt(beat, length)
+            } else {
+                val e = beat - length
+                // the strokes always come back to where the song really is, so it never loses the beat
+                if (e > 0f && e < 2f) out.scratch(stroke(e, 0.32f, 2f))
+                out.gain = entry(beat, length, 0.06f)
+            }
+
+            BeatJuggle -> {
+                // the crossfader thrown between two songs on one beat: short stabs, then beat for beat, then half beats
+                val next = when {
+                    p < 0.25f -> stab(beat % 2f, 1.5f, 2f)
+                    p < 0.5f -> stab(beat % 2f, 1f, 2f)
+                    p < 0.75f -> stab(beat % 1f, 0.5f, 1f)
+                    else -> ramp(beat, length * 0.75f, length * 0.75f + StabEdge)
+                }
+                out.gain = if (outgoing) fadeOut(next) else fadeIn(next)
+            }
         }
         // only one kick at a time: the low end changes hands over half a beat that ends on the swap, where the next song lands
         if (!entersAtEnd) {
@@ -490,6 +563,21 @@ fun FxParams.recede(distance: Float, side: Float, room: Float = 1f) {
     pan = (pan + side * 0.6f * d).coerceIn(-1f, 1f)
     reverbSend = max(reverbSend, 0.3f * room * d)
 }
+
+/** the hand on the record: plays from this many transition beats behind the live sound */
+internal fun FxParams.scratch(behind: Float) {
+    deck = FxParams.Deck.Scratch
+    deckAmount = behind.coerceAtLeast(0f)
+}
+
+/** back by depth and forward again, perBeat times a beat; at rest on every whole stroke */
+internal fun stroke(x: Float, depth: Float, perBeat: Float): Float = depth * 0.5f * (1f - cos(2f * PI.toFloat() * perBeat * x))
+
+// how long the crossfader takes to cross, in beats: quick, but never a click
+private const val StabEdge = 0.04f
+
+/** open between a and b, shut outside */
+private fun stab(x: Float, a: Float, b: Float): Float = ramp(x, a, a + StabEdge) * (1f - ramp(x, b - StabEdge, b))
 
 /** a cut sitting here is open: nothing filtered */
 private const val OpenHz = FxParams.OpenHz

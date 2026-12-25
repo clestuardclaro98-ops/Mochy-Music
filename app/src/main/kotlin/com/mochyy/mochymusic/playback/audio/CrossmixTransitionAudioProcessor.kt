@@ -354,6 +354,9 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         private var loopStart = 0.0
         private var loopFrames = 0.0
         private var loopMarkBeat = Float.NaN
+        // scratch: frames behind the live sound, gliding to the block's target so the pitch bends instead of stepping
+        private var scratchBehind = 0.0
+        private var scratchTarget = 0.0
         private var deckFade = 1f
 
         private var delayFrames = 0.0
@@ -647,6 +650,12 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                         // never read past what has been recorded, nor further back than kept
                         readHead = readHead.coerceIn((writeHead - historyL.size + 8).toDouble(), (writeHead - 1).toDouble())
                     }
+                    FxParams.Deck.Scratch -> {
+                        scratchBehind += (scratchTarget - scratchBehind) / (block - i)
+                        val pos = (writeHead - 1 - delayFrames - scratchBehind)
+                            .coerceIn((writeHead - historyL.size + 8).toDouble(), (writeHead - 1).toDouble())
+                        l = readHistory(historyL, pos); r = readHistory(historyR, pos)
+                    }
                 }
                 if (deckFade < 1f) {
                     // switching decks crossfades from the live signal over ~4 ms
@@ -825,6 +834,10 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     if (deckMode != FxParams.Deck.TapeStop) { readHead = live; deckMode = FxParams.Deck.TapeStop; deckFade = 0f }
                     val t = p.deckAmount.toDouble()
                     deckSpeed = max(0.0, 1.0 - t * sqrt(t))
+                }
+                FxParams.Deck.Scratch -> {
+                    scratchTarget = p.deckAmount * s.mediaPerBeatMs * rate / 1_000.0
+                    if (deckMode != FxParams.Deck.Scratch) { scratchBehind = scratchTarget; deckMode = FxParams.Deck.Scratch; deckFade = 0f }
                 }
             }
         }

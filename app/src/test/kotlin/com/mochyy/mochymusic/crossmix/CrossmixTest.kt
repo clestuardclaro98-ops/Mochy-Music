@@ -622,11 +622,31 @@ class CrossmixTest {
         assertTrue("incoming bass after the swap", level(inc, after.first, after.second) > 0.2)
     }
 
+    @Test
+    fun `a scratch really moves the record, then lets go exactly in time`() {
+        // zero crossings count the pitch: a scratched 440 hz note strays far from its own, and one that's let go is back on it
+        fun crossings(x: FloatArray, fromS: Double, toS: Double): Int =
+            ((fromS * 44_100).toInt() + 1 until (toS * 44_100).toInt()).count { (x[it] >= 0f) != (x[it - 1] >= 0f) }
+        for (style in listOf(CrossmixStyle.ScratchDrop, CrossmixStyle.TransformerScratch, CrossmixStyle.ScratchRewind)) {
+            // beats of 500 ms from 2 s: four of them scratched, up to 4 s
+            val r = render(style, CrossmixRole.Outgoing, 4, 6.0)
+            // in sixteenths of a second, short enough to catch the record speeding up and stopping inside one stroke
+            val moved = (0 until 32).count { abs(crossings(r.output, 2.0 + it / 16.0, 2.0 + (it + 1) / 16.0) - 55) > 12 }
+            assertTrue("${style.label} barely moves the record ($moved of 32)", moved >= 16)
+        }
+        val r = render(CrossmixStyle.ScratchIn, CrossmixRole.Incoming, 4, 10.0)
+        for (i in (9.0 * 44_100).toInt() until r.output.size) assertEquals("off time at $i", r.input[i], r.output[i], 2e-4f)
+    }
+
     // -- the listener's settings ---------------------------------------------------------------
 
     @Test
     fun `a pinned style is the one that plays, even a flavour the planner never picks by itself`() {
-        for (style in listOf(CrossmixStyle.PhaserGlide, CrossmixStyle.FilterSweep, CrossmixStyle.EchoOut)) {
+        for (style in listOf(
+            CrossmixStyle.PhaserGlide, CrossmixStyle.FilterSweep, CrossmixStyle.EchoOut,
+            CrossmixStyle.ScratchDrop, CrossmixStyle.TransformerScratch, CrossmixStyle.ScratchRewind,
+            CrossmixStyle.ScratchIn, CrossmixStyle.BeatJuggle,
+        )) {
             val plan = CrossmixPlanner.plan(
                 CrossmixTrackInput("a", 200_000L, outgoingTrack, null),
                 CrossmixTrackInput("b", 0L, nearTempoTrack, null),

@@ -4,6 +4,7 @@ import com.mochyy.mochymusic.constants.TransportEffect
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // rewind and tape stop read back through what just played, which only holds about 8 seconds
@@ -12,6 +13,10 @@ private const val TapeStopMaxMs = 3_000f
 private const val LoopRollMaxMs = 2_400f
 // one turn around the listener takes about this long
 private const val SpinTurnMs = 2_000f
+// a scratch: how long it goes on, how long one stroke takes and how far it pulls the record
+private const val ScratchMaxMs = 2_000f
+private const val ScratchStrokeMs = 250f
+private const val ScratchDepthMs = 170f
 
 // one side of a pause, play or skip fade at progress p (0..1 across lengthMs), drawn with crossmix's own effects
 fun TransportEffect.evaluate(role: CrossmixRole, p: Float, lengthMs: Float, out: FxParams) {
@@ -187,6 +192,23 @@ fun TransportEffect.evaluate(role: CrossmixRole, p: Float, lengthMs: Float, out:
             out.orbitBeats = 1f / max(1f, lengthMs / SpinTurnMs)
             out.reverbSend = if (leaving) 0.3f * smooth(ramp(t, 0f, 0.5f)) else 0.25f * smooth(ramp(t, 0f, 0.15f)) * (1f - smooth(ramp(t, 0.3f, 1f)))
             out.gain = if (leaving) 1f - smooth(ramp(t, 0.4f, 1f)) else smooth(ramp(t, 0f, 0.6f))
+        }
+
+        TransportEffect.SCRATCH -> {
+            // whole strokes only, so it starts and stops with the record at rest
+            val share = min(ScratchMaxMs / lengthMs, 0.6f)
+            val strokes = max(1, (share * lengthMs / ScratchStrokeMs).roundToInt())
+            val depth = min(ScratchDepthMs / lengthMs, 0.3f)
+            if (leaving) {
+                // held on one spot and worked back and forth until it's gone
+                val e = t - (1f - share)
+                if (e > 0f) out.scratch(e + stroke(e, depth, strokes / share))
+                out.gain = 1f - smooth(ramp(t, 0.8f, 1f))
+            } else {
+                // scratched in over its own first notes, always coming back to where the song is
+                if (t > 0f && t < share) out.scratch(stroke(t, depth, strokes / share))
+                out.gain = smooth(ramp(t, 0f, 0.25f))
+            }
         }
     }
 }

@@ -257,6 +257,11 @@
     <string name="s3_crossmix_style_thunder_drop">Thunder drop</string>
     <string name="s3_crossmix_style_far_away">Fade to far</string>
     <string name="s3_crossmix_style_dampen">Dampen</string>
+    <string name="s3_crossmix_style_scratch_drop">Scratch drop</string>
+    <string name="s3_crossmix_style_transformer_scratch">Transformer scratch</string>
+    <string name="s3_crossmix_style_scratch_rewind">Scratch and rewind</string>
+    <string name="s3_crossmix_style_scratch_in">Scratch in</string>
+    <string name="s3_crossmix_style_beat_juggle">Beat juggle</string>
     <string name="s3_crossmix_nothing_queued">Nothing queued after this song</string>
     <string name="s3_crossmix_too_short">This song is too short to mix</string>
     <string name="s3_crossmix_preparing_mixit">Preparing Mix It transition…</string>

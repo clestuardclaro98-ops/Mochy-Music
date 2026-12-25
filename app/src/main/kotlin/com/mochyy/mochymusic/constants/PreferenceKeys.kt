@@ -419,6 +419,7 @@ enum class TransportEffect(val label: String) {
     RISER("Noise riser"),
     BITCRUSH("Bitcrush"),
     SPIN_8D("8D spin"),
+    SCRATCH("Scratch"),
 }
 
 val MaxImageCacheSizeKey = intPreferencesKey("maxImageCacheSize")

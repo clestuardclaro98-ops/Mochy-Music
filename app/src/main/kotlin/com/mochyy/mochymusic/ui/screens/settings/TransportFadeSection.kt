@@ -302,6 +302,8 @@ private fun redShape(effect: TransportEffect, u: Float, plain: Float): Float {
         TransportEffect.BITCRUSH -> (plain * 6f).roundToInt() / 6f
         // round and round
         TransportEffect.SPIN_8D -> plain + 0.14f * sin(u * 6f * PI.toFloat()) * bump(u, 0.5f, 0.4f)
+        // quick strokes back and forth
+        TransportEffect.SCRATCH -> plain + 0.22f * sin(u * 14f * PI.toFloat()) * bump(u, 0.5f, 0.32f)
     }
 }
 
