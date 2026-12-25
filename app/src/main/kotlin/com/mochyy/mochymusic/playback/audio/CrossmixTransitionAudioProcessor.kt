@@ -365,6 +365,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         private var scratchTarget = 0.0
         // how much nearer the live sound the record is held because nothing older was recorded: the renderer runs ahead of what's heard, so a move can begin with its first moments already gone
         private var scratchShift = 0.0
+        // how far into a pause or skip fade the first audio of it came through here
+        private var moveFrom = Float.NaN
         private var deckFade = 1f
 
         private var delayFrames = 0.0
@@ -434,6 +436,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             started = false
             gateLevel = 1f
             synthLevel = 0f; synthTone = 0f; synthPhase.fill(0f)
+            moveFrom = Float.NaN
         }
 
         fun resetForNewScript(keepDelayAndHistory: Boolean) {
@@ -454,6 +457,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
             outFade = 1f
             gateLevel = 1f
             synthLevel = 0f; synthTone = 0f; synthPhase.fill(0f)
+            moveFrom = Float.NaN
             crushCounter = 0f
             if (!keepDelayAndHistory) {
                 historyL.fill(0f); historyR.fill(0f)
@@ -491,7 +495,15 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     val move = s.transport
                     val custom = s.mixIt
                     if (move != null) {
-                        move.evaluate(s.role, beat / s.lengthBeats, s.transportLengthMs, params)
+                        val at = beat / s.lengthBeats
+                        // up to a second is already on its way to the speaker when the button is pressed: a sound of its own starts with the first audio that can still carry it, instead of losing its beginning
+                        if (move.overNext && s.role == CrossmixRole.Outgoing) {
+                            if (moveFrom.isNaN()) moveFrom = at.coerceIn(0f, 0.5f)
+                            val left = 1f - moveFrom
+                            move.evaluate(s.role, (at - moveFrom) / left, s.transportLengthMs * left, params)
+                        } else {
+                            move.evaluate(s.role, at, s.transportLengthMs, params)
+                        }
                     } else if (custom != null) {
                         MixItScriptEvaluator.evaluate(custom, s.role, beat, s.lengthBeats, s.swapBeat, params)
                         val other = if (s.role == CrossmixRole.Outgoing) CrossmixRole.Incoming else CrossmixRole.Outgoing
@@ -552,7 +564,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
 
         private fun renderBlock(input: ByteBuffer, output: ByteBuffer, block: Int, channelCount: Int, s: Script, beat: Float) {
             val sr = rate.toFloat()
-            val inv = 1f / block
+            // a block of one to three samples would overshoot every glide below
+            val inv = 1f / max(block, 4)
             val musicalBeatFrames = s.musicalBeatMs * rate / 1_000.0
 
             // block targets
@@ -612,6 +625,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
 
             // the deck
             updateDeck(params, beat, s)
+            // over a full block's time even in a short one: the odd few samples at the end of a buffer would whip the record round
+            val scratchStep = (scratchTarget - scratchBehind) / BlockFrames
             val targetDelayFrames = targetDelayMs * rate / 1_000.0
             // the beat lock moves the next song like a dj nudging a platter: while it can't be heard yet it jumps straight into place, quiet under the other song it bends up to 2%, out in front it creeps at 0.35%
             val silentStill = s.role == CrossmixRole.Incoming && !beat.isNaN() && beat < 0f && gain < 0.001f && gainT < 0.001f
@@ -663,9 +678,10 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                         readHead = readHead.coerceIn((writeHead - historyL.size + 8).toDouble(), (writeHead - 1).toDouble())
                     }
                     FxParams.Deck.Scratch -> {
-                        scratchBehind += (scratchTarget - scratchBehind) / (block - i)
+                        scratchBehind += scratchStep
+                        // the interpolation looks two samples ahead, so the needle stays that far behind what's been recorded: any closer clicks
                         val pos = (writeHead - 1 - delayFrames - scratchBehind)
-                            .coerceIn((writeHead - historyL.size + 8).toDouble(), (writeHead - 1).toDouble())
+                            .coerceIn((writeHead - historyL.size + 8).toDouble(), (writeHead - 3).toDouble())
                         l = readHistory(historyL, pos); r = readHistory(historyR, pos)
                     }
                 }
@@ -860,7 +876,7 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                 }
                 FxParams.Deck.Scratch -> {
                     if (deckMode != FxParams.Deck.Scratch) scratchShift = 0.0
-                    val wanted = p.deckAmount * s.mediaPerBeatMs * rate / 1_000.0
+                    val wanted = p.deckAmount * s.mediaPerBeatMs * (if (moveFrom.isNaN()) 1f else 1f - moveFrom) * rate / 1_000.0
                     scratchShift = max(scratchShift, wanted + delayFrames - (writeHead - 2).coerceAtLeast(0L))
                     scratchTarget = max(0.0, wanted - scratchShift)
                     if (deckMode != FxParams.Deck.Scratch) { scratchBehind = scratchTarget; deckMode = FxParams.Deck.Scratch; deckFade = 0f }

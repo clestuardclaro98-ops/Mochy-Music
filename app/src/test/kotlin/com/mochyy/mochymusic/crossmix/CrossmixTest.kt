@@ -660,6 +660,46 @@ class CrossmixTest {
     }
 
     @Test
+    fun `a pinned style plays even when neither song has a beat to count`() {
+        for (style in CrossmixStyle.entries.filter { !it.needsBeatMatch }) for (always in listOf(true, false)) {
+            val plan = CrossmixPlanner.plan(
+                CrossmixTrackInput("a", 200_000L, null, null),
+                CrossmixTrackInput("b", 0L, null, null),
+                CrossmixSettings(style = style, alwaysMix = always),
+            )
+            assertEquals(style, plan.style)
+            assertTrue("${style.label} starts ${plan.outStartMs}", plan.outStartMs >= 200_000L - CrossmixPlanner.MaxLeadMs)
+            assertTrue("${style.label} hands over too late", plan.outMediaAt(plan.lengthBeats.toFloat()) <= 200_000.0)
+            // the next song is heard from its very first note
+            assertEquals(style.label, 0.0, plan.inMediaAt(if (style.entersAtEnd) plan.lengthBeats.toFloat() else 0f), 1.0)
+            assertTrue("${style.label} starts before the song", plan.inStartMs >= 0L)
+        }
+    }
+
+    @Test
+    fun `a drop has this song's renderer ready before its effect begins`() {
+        for (style in CrossmixStyle.entries.filter { it.entersAtEnd }) for (known in listOf(true, false)) {
+            if (!known && style.needsBeatMatch) continue
+            val plan = CrossmixPlanner.plan(
+                CrossmixTrackInput("a", 200_000L, if (known) outgoingTrack else null, null),
+                CrossmixTrackInput("b", 0L, if (known) nearTempoTrack else null, null),
+                CrossmixSettings(style = style),
+            )
+            assertEquals(style, plan.style)
+            // the next player only starts for the hand-over; three quarters of a second is already sent ahead by then
+            val armed = plan.armOutAtMs(plan.outMediaAt(plan.inStartBeat) - 130.0)
+            assertTrue("${style.label}: ready at $armed, begins at ${plan.outStartMs}", armed + 750.0 <= plan.outStartMs)
+        }
+    }
+
+    @Test
+    fun `every sound picked for skips has its song-to-song twin`() {
+        for (effect in com.mochyy.mochymusic.constants.TransportEffect.entries) {
+            assertEquals(effect.label, effect.overNext, CrossmixStyle.forSkipEffect(effect) != null)
+        }
+    }
+
+    @Test
     fun `a pinned style that needs a beat match the pair can't give falls back to the planner's pick`() {
         val plan = CrossmixPlanner.plan(
             CrossmixTrackInput("a", 200_000L, outgoingTrack, null),

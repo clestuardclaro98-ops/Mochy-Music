@@ -1574,7 +1574,7 @@ class MusicService :
         // offload skips the app's own audio processing, so the equalizer and effects would go silent
         combine(
             dataStore.data.map { it[AudioOffload] ?: false },
-            dataStore.data.map { transitionModeOf(it) != CrossmixMode.OFF },
+            dataStore.data.map { transitionModeOf(it) != CrossmixMode.OFF || it[TransportEffectKey].toEnum(TransportEffect.OFF) != TransportEffect.OFF },
             audioLab.shapesSound,
             activePlaylistMixItEnabledFlow,
         ) { offloadPref, transitions, shapesSound, mixIt ->
@@ -1650,7 +1650,9 @@ class MusicService :
             CrossmixSettings(
                 length = prefs[CrossmixLengthKey].toEnum(CrossmixLength.MEDIUM),
                 tempoMatch = prefs[CrossmixTempoMatchKey].toEnum(CrossmixTempoMatch.FULL),
-                style = prefs[CrossmixStyleKey]?.takeIf { it != CrossmixStyleAuto }?.let { name -> CrossmixStyle.entries.firstOrNull { it.name == name } },
+                style = prefs[CrossmixStyleKey]?.takeIf { it != CrossmixStyleAuto }?.let { name -> CrossmixStyle.entries.firstOrNull { it.name == name } }
+                    // left on automatic, a scratch or siren picked for skips is what the end of a song gets too
+                    ?: prefs[TransportEffectKey].toEnum(TransportEffect.OFF).takeIf { prefs[TransportFadeEnabledKey] ?: true }?.let(CrossmixStyle::forSkipEffect),
                 stunts = prefs[CrossmixStuntsKey] ?: true,
                 alwaysMix = prefs[CrossmixAlwaysMixKey] ?: true,
             )
@@ -1941,7 +1943,8 @@ class MusicService :
         player.apply {
                 val prefs = com.mochyy.mochymusic.utils.PreferencesCache.current(dataStore)
                 val offload = prefs[AudioOffload] ?: false
-                val transitions = transitionModeOf(prefs) != CrossmixMode.OFF || activePlaylistMixItEnabled
+                val transitions = transitionModeOf(prefs) != CrossmixMode.OFF || activePlaylistMixItEnabled ||
+                    prefs[TransportEffectKey].toEnum(TransportEffect.OFF) != TransportEffect.OFF
                 setOffloadEnabled(if (transitions) false else offload)
                 skipSilenceEnabled = (prefs[SkipSilenceKey] ?: false) && !roomMode.value
                 addAnalyticsListener(PlaybackStatsListener(false, this@MusicService).also { playerStats[this] = it })
@@ -5817,12 +5820,17 @@ class MusicService :
     }
 
     // "blend skips" can cross over right now: it's on, a song is really playing, and nothing else is mixing or casting; crossmix still gets the song endings
+    // a scratch or a siren needs the next song under it, so picking one crosses skips over with the switch off too
+    private val blendsSkips: Boolean get() = skipBlend || (transport.enabled && transport.effect.overNext)
+
     private fun canBlendSkip(): Boolean =
-        !roomGuestMode.value && skipBlend && !isCrossfading && !crossmixDirector.isTransitioning &&
+        !roomGuestMode.value && blendsSkips && !isCrossfading && !crossmixDirector.isTransitioning &&
             castConnectionHandler?.isCasting?.value != true && player.isPlaying
 
     // the blend lasts as long as the fade's Length slider says, not a fixed second and a half
-    private fun blendLengthMs(): Long = transport.lengthMs.toLong().coerceAtLeast(SkipBlendMinMs)
+    // a scratch or a siren takes its own time, so a short length never cuts it off
+    private fun blendLengthMs(): Long =
+        transport.lengthMs.toLong().coerceAtLeast(if (transport.enabled && transport.effect.overNext) DjSoundMinMs else SkipBlendMinMs)
 
     // "blend skips": the song asked for starts on a second player and the two cross over on the press, through the layered effect when one is picked
     private fun blendSkip(previous: Boolean): Boolean {
@@ -6728,7 +6736,7 @@ class MusicService :
     private inner class PreloadHost : Preloader.Host {
         override val scope: CoroutineScope get() = this@MusicService.scope
         override val player: ExoPlayer get() = this@MusicService.player
-        override val blendAhead: Int get() = if (skipBlend) this@MusicService.blendAhead else 0
+        override val blendAhead: Int get() = if (blendsSkips) this@MusicService.blendAhead else 0
         override suspend fun awaitPlaying() { isPlayingFlow.first { it } }
         override fun openSource(): DataSource = createDataSourceFactory().createDataSource()
         override fun moduleSource(moduleId: String, mediaId: String, stream: com.mochyy.mochymusic.module.SourceStream): Pair<String, DataSource.Factory> {
@@ -7079,6 +7087,7 @@ class MusicService :
 
         // a blended skip crosses the two songs over in the fade's Length; never shorter than this, or it's a click
         const val SkipBlendMinMs = 300L
+        const val DjSoundMinMs = 4_500L
         // back after this far into a song starts it over, like the previous button always did
         const val BlendRestartAfterMs = 3_000L
         const val CrossfadeFrameMs = 16L

@@ -14,7 +14,7 @@ private const val LoopRollMaxMs = 2_400f
 // one turn around the listener takes about this long
 private const val SpinTurnMs = 2_000f
 // a scratch: how soon it starts, how long it goes on, how long one stroke takes and how far it pulls the record
-private const val ScratchDelayMs = 500f
+private const val ScratchDelayMs = 150f
 private const val ScratchMaxMs = 2_500f
 private const val ScratchStrokeMs = 250f
 private const val ScratchDepthMs = 200f

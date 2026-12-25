@@ -607,7 +607,7 @@ class CrossmixDirector(
 
         // wait until close to launch and actively playing before touching the processor or handing off a previous transition, which keeps it undisturbed up to the exact boundary
         val estimatedPlayAt = computePlayAtMs(effectivePlan, initialDelayMs, startLatencyMs, base.speed, outProcessor.currentDelayMs)
-        if (!waitForOutgoing(outgoing, item, estimatedPlayAt - ArmOutBeforePlayMs, requirePlaying = true)) {
+        if (!waitForOutgoing(outgoing, item, effectivePlan.armOutAtMs(estimatedPlayAt), requirePlaying = true)) {
             return giveUp(incoming)
         }
 
@@ -928,8 +928,6 @@ class CrossmixDirector(
         const val CustomPreRollHeadroomMs = 600.0
         /** custom transition catch-up window after outStartMs if buffering finishes slightly late */
         const val CustomCatchUpMs = 450.0
-        /** arm outProcessor just before playAt so a prior transition T1 stays untouched and pauses never skew calibration */
-        const val ArmOutBeforePlayMs = 220.0
         /** pre-analyze the track after next when a chained custom transition starts within this span */
         const val ChainedPreAnalyzeWindowMs = 20_000L
         /** the next song must be ready by this long before anything happens, or it's called off */

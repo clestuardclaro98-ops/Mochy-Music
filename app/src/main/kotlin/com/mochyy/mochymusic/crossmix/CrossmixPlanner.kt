@@ -65,6 +65,12 @@ data class CrossmixPlan(
     /** the outgoing player can be let go after this (tails included) */
     val outReleaseMs: Long get() = outMediaAt(effectiveLengthBeats + effectiveTailBeats + 1f).toLong()
 
+    /** when the outgoing song's renderer has to be ready, given when the next player starts: just before that for a blend, but a drop does its work on this song first, so a good second before beat 0; the renderer runs up to three quarters of a second ahead of what's heard and a scratch needs something recorded to pull back */
+    fun armOutAtMs(playAtMs: Double): Double {
+        val beforePlay = playAtMs - 220.0
+        return if (mixIt == null && inStartBeat > 0f) min(beforePlay, outStartMs - 1_100.0) else beforePlay
+    }
+
     /** after this beat the incoming song is untouched */
     val inSettledBeat: Float get() = effectiveLengthBeats + 8f
 
@@ -111,6 +117,8 @@ object CrossmixPlanner {
     private const val AlwaysMixMinOverlapMs = 6_000.0
     // just under the 0.3% the beat-lock delay line takes up by itself, so a phone that can't stretch is never asked to
     private const val NoStretchSpeedUp = 0.0029f
+    // room kept at the end of a song for the echo, horn or reverb of a style picked by hand
+    private const val PickedTailMs = 2_500.0
 
     /** the one transition that suits these two songs best, within the listener's settings; the same two songs always get the same mix */
     fun plan(
@@ -125,6 +133,8 @@ object CrossmixPlanner {
 
         // nothing to plan around: a plain fade, or with always mix on, a real blend counted in seconds
         fun noPlan(): CrossmixPlan {
+            // the style picked by hand still plays, on a count of its own, unless it can't do without the songs' beats
+            settings.style?.takeIf { !it.needsBeatMatch }?.let { return pickedWithoutBeats(it, outgoing, incoming, naturalEnd, out) }
             val cap = min(naturalEnd.coerceAtLeast(1L).toDouble(), MaxUnmatchedOverlapMs * settings.length.scale)
             return if (settings.alwaysMix) forcedBlend(outgoing, incoming, naturalEnd, out, cap)
             else smoothFade(outgoing, incoming, naturalEnd, cap.toLong())
@@ -179,6 +189,8 @@ object CrossmixPlanner {
                     val start = (exit.swapMs - swap * period).toLong()
                     val end = (start + length * period).toLong()
                     if (start < windowStart || end > naturalEnd - 150L) continue
+                    // what rings on after the hand-over is carried by this song, so it can't run out first
+                    if (picked && end + min(style.tailBeats * period, PickedTailMs) > outgoing.durationMs) continue
                     val exitScore = exitScore(out, bars, exit.grid, exit.swapMs, end, naturalEnd, outLines, style) ?: continue
                     val landing = pickLanding(style, out, inc, exit.swapMs, swap, period, tempo, locked, outVoice, inVoice, latestLanding) ?: continue
                     val match = if (locked) beatMatch(inc!!, landing.timeMs, tempo!!, period, maxSpeedUp) else null
@@ -225,6 +237,8 @@ object CrossmixPlanner {
 
         // the listener's own style first; when it can't play here (it needs a beat match these two don't have), the planner picks as usual
         settings.style?.let { consider(it, picked = true) }
+        // it found no bar to sit on: played on a count of its own rather than swapped for another
+        if (candidates.isEmpty() && settings.style?.needsBeatMatch == false) return noPlan()
         if (candidates.isEmpty()) {
             for (style in CrossmixStyle.entries) {
                 if (style.use == StyleUse.Flavour) continue
@@ -638,6 +652,40 @@ object CrossmixPlanner {
             inSpeed = 1f,
             beatMatched = false,
             inStartBeat = 0f,
+        )
+    }
+
+    /** a style picked by hand where the beat can't be trusted: counted at the song's rough tempo, or 120 */
+    private fun pickedWithoutBeats(
+        style: CrossmixStyle,
+        outgoing: CrossmixTrackInput,
+        incoming: CrossmixTrackInput,
+        naturalEnd: Long,
+        out: TrackAnalysis?,
+    ): CrossmixPlan {
+        val beatMs = out?.bpm?.takeIf { it in 70f..180f }?.let { 60_000.0 / it } ?: 500.0
+        // up to about eight seconds, the longest of its lengths that fits
+        val beats = style.lengths.filter { it * beatMs <= MaxUnmatchedOverlapMs }.maxOrNull() ?: style.lengths.min()
+        val swap = style.swapAt(beats)
+        val tailMs = min(style.tailBeats * beatMs, PickedTailMs)
+        val end = min(naturalEnd - 150.0, outgoing.durationMs - tailMs)
+        val start = (end - beats * beatMs).coerceAtLeast(0.0).toLong()
+        val cue = incoming.analysis?.leadingSilenceEndMs?.coerceAtMost(MaxEntryMs) ?: 0L
+        // a drop enters on its first sound at the hand-over, a blend plays from there at beat 0
+        val landing = if (style.entersAtEnd) cue.toDouble() else cue + swap * beatMs
+        val preRoll = if (style.entersAtEnd) min(4.0, cue / beatMs).toFloat() else 0f
+        return CrossmixPlan(
+            style = style,
+            variation = 0,
+            lengthBeats = beats,
+            swapBeat = swap,
+            outStartMs = start,
+            outBeatMs = beatMs,
+            inCueMs = landing.toLong(),
+            inMediaPerBeat = beatMs,
+            inSpeed = 1f,
+            beatMatched = false,
+            inStartBeat = if (style.entersAtEnd) beats - preRoll else 0f,
         )
     }
 

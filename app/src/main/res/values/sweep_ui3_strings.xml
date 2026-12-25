@@ -265,6 +265,8 @@
     <string name="s3_crossmix_style_scratch_wash">Scratch + reverb wash</string>
     <string name="s3_crossmix_style_siren">Siren</string>
     <string name="s3_crossmix_style_air_horn">Air horn</string>
+    <string name="s3_crossmix_style_laser">Laser</string>
+    <string name="s3_crossmix_style_bass_drop">Bass drop</string>
     <string name="s3_crossmix_nothing_queued">Nothing queued after this song</string>
     <string name="s3_crossmix_too_short">This song is too short to mix</string>
     <string name="s3_crossmix_preparing_mixit">Preparing Mix It transition…</string>

@@ -3,6 +3,7 @@ package com.mochyy.mochymusic.crossmix
 import androidx.annotation.StringRes
 import com.mochyy.mochymusic.App
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.TransportEffect
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -137,7 +138,9 @@ enum class CrossmixStyle(
     BeatJuggle(R.string.s3_crossmix_style_beat_juggle, true, false, intArrayOf(8, 16)),
     ScratchWash(R.string.s3_crossmix_style_scratch_wash, false, true, intArrayOf(4, 8), tailBeats = 8),
     SirenDrop(R.string.s3_crossmix_style_siren, false, true, intArrayOf(4, 8), tailBeats = 8),
-    AirHornDrop(R.string.s3_crossmix_style_air_horn, false, true, intArrayOf(4, 8), tailBeats = 6);
+    AirHornDrop(R.string.s3_crossmix_style_air_horn, false, true, intArrayOf(4, 8), tailBeats = 6),
+    LaserDrop(R.string.s3_crossmix_style_laser, false, true, intArrayOf(4, 8), tailBeats = 6),
+    SubDrop(R.string.s3_crossmix_style_bass_drop, false, true, intArrayOf(4, 8), tailBeats = 6);
 
     val label: String get() = runCatching { App.string(labelRes) }.getOrDefault(name)
 
@@ -541,6 +544,34 @@ enum class CrossmixStyle(
             } else {
                 out.gain = entry(beat, length, 0.06f)
             }
+
+            LaserDrop -> if (outgoing) {
+                // a shot every half beat over the last two, thrown into an echo
+                val e = beat - (length - 2f)
+                val shot = (max(e, 0f) % 0.5f) / 0.5f
+                val on = ramp(e, 0f, 0.01f) * cutAt(beat, length)
+                out.synth = FxParams.Synth.Laser
+                out.synthLevel = 0.28f * on * ramp(shot, 0f, 0.03f) * (1f - ramp(shot, 0.6f, 0.9f))
+                out.synthHz = sweepDown(ramp(shot, 0f, 0.8f), 3_600f, 220f)
+                if (e > 0f) out.throwEcho(0.35f * on)
+                out.gain = cutAt(beat, length)
+            } else {
+                out.gain = entry(beat, length, 0.06f)
+            }
+
+            SubDrop -> if (outgoing) {
+                // the song is cut a beat early and the low note falls through the gap onto the next one
+                val fall = ramp(beat, length - 1f, length + 3f)
+                val on = ramp(beat, length - 1f, length - 0.97f) * (1f - smooth(ramp(fall, 0.6f, 1f)))
+                out.synth = FxParams.Synth.Sub
+                out.synthLevel = 0.38f * on
+                out.synthHz = sweepDown(fall, 260f, 42f)
+                out.noiseLevel = 0.2f * on * (1f - smooth(ramp(fall, 0f, 0.4f)))
+                out.noiseHz = sweepDown(fall, 3_000f, 200f)
+                out.gain = cutAt(beat, length - 0.9f)
+            } else {
+                out.gain = entry(beat, length, 0.06f)
+            }
         }
         // only one kick at a time: the low end changes hands over half a beat that ends on the swap, where the next song lands
         if (!entersAtEnd) {
@@ -559,6 +590,19 @@ enum class CrossmixStyle(
             out.echoSend = 0f
             out.reverbSend = 0f
             out.noiseLevel = 0f
+        }
+    }
+
+    companion object {
+        /** the song-to-song style that sounds like a skip effect, for the ones that have one */
+        fun forSkipEffect(effect: TransportEffect): CrossmixStyle? = when (effect) {
+            TransportEffect.SCRATCH -> ScratchDrop
+            TransportEffect.SCRATCH_WASH -> ScratchWash
+            TransportEffect.SIREN -> SirenDrop
+            TransportEffect.AIR_HORN -> AirHornDrop
+            TransportEffect.LASER -> LaserDrop
+            TransportEffect.SUB_DROP -> SubDrop
+            else -> null
         }
     }
 

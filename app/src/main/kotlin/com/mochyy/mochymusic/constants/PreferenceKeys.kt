@@ -403,8 +403,8 @@ const val TransportFadeMinSeconds = 0.5f
 const val TransportFadeMaxSeconds = 10f
 
 // the crossmix effect layered over a pause, play or skip fade
-// skipOnly ones are sounds of their own (a siren, a horn): a pause or play stays a plain fade
-enum class TransportEffect(val label: String, val skipOnly: Boolean = false) {
+// skipOnly ones are sounds of their own (a siren, a horn): a pause or play stays a plain fade. overNext ones are played over the next song, so a skip always crosses the two over
+enum class TransportEffect(val label: String, val skipOnly: Boolean = false, val overNext: Boolean = skipOnly) {
     OFF("None"),
     ECHO("Echo"),
     REWIND("Rewind"),
@@ -420,8 +420,8 @@ enum class TransportEffect(val label: String, val skipOnly: Boolean = false) {
     RISER("Noise riser"),
     BITCRUSH("Bitcrush"),
     SPIN_8D("8D spin"),
-    SCRATCH("Scratch"),
-    SCRATCH_WASH("Scratch + reverb wash"),
+    SCRATCH("Scratch", overNext = true),
+    SCRATCH_WASH("Scratch + reverb wash", overNext = true),
     SIREN("Siren", skipOnly = true),
     AIR_HORN("Air horn", skipOnly = true),
     LASER("Laser", skipOnly = true),

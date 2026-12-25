@@ -105,7 +105,31 @@ class TransportMovesTest {
         }
     }
 
-    private fun render(effect: TransportEffect, role: CrossmixRole, lengthMs: Float, seconds: Double, armedLateMs: Int = -1_000): FloatArray {
+    @Test
+    fun `a sound keeps its beginning when the first of the fade was already sent`() {
+        val rate = 44_100
+        for (effect in listOf(TransportEffect.SIREN, TransportEffect.LASER)) {
+            val out = render(effect, CrossmixRole.Outgoing, 5_000f, 6.0, armedLateMs = 750)
+            // armed at 1.75 s, so it should be going from 1.9 s, in sixteenths of a second
+            val heard = (0 until 6).count { i ->
+                val from = ((1.92 + i / 16.0) * rate).toInt()
+                abs((from + 1 until from + rate / 16).count { (out[it] >= 0f) != (out[it - 1] >= 0f) } - 55) > 8
+            }
+            assertTrue("${effect.label} heard in $heard of 6", heard >= 4)
+        }
+    }
+
+    // the slack above allows for noise and crushing; a scratch of a plain note has neither, so any step in it is a click
+    @Test
+    fun `a scratch never clicks, however it is timed`() {
+        for (effect in listOf(TransportEffect.SCRATCH, TransportEffect.SCRATCH_WASH)) for (late in listOf(0, 250, 750)) for (block in listOf(1_024, 1_153, 33)) {
+            val out = render(effect, CrossmixRole.Outgoing, 5_000f, 6.5, armedLateMs = late, block = block)
+            val jump = ((1_000 + late) * 44_100 / 1_000 + 1 until out.size).maxOf { abs(out[it] - out[it - 1]) }
+            assertTrue("${effect.label} armed $late ms late in blocks of $block steps by $jump", jump < 0.2f)
+        }
+    }
+
+    private fun render(effect: TransportEffect, role: CrossmixRole, lengthMs: Float, seconds: Double, armedLateMs: Int = -1_000, block: Int = 1_024): FloatArray {
         val rate = 44_100
         val firstFrame = (1_000 + armedLateMs) * rate / 1_000
         val processor = CrossmixTransitionAudioProcessor()
@@ -129,7 +153,6 @@ class TransportMovesTest {
         )
         val frames = (seconds * rate).toInt()
         val output = FloatArray(frames)
-        val block = 1_024
         var frame = firstFrame
         var settled = false
         while (frame < frames) {
