@@ -13,10 +13,11 @@ private const val TapeStopMaxMs = 3_000f
 private const val LoopRollMaxMs = 2_400f
 // one turn around the listener takes about this long
 private const val SpinTurnMs = 2_000f
-// a scratch: how long it goes on, how long one stroke takes and how far it pulls the record
-private const val ScratchMaxMs = 2_000f
+// a scratch: how soon it starts, how long it goes on, how long one stroke takes and how far it pulls the record
+private const val ScratchDelayMs = 500f
+private const val ScratchMaxMs = 2_500f
 private const val ScratchStrokeMs = 250f
-private const val ScratchDepthMs = 170f
+private const val ScratchDepthMs = 200f
 
 // one side of a pause, play or skip fade at progress p (0..1 across lengthMs), drawn with crossmix's own effects
 fun TransportEffect.evaluate(role: CrossmixRole, p: Float, lengthMs: Float, out: FxParams) {
@@ -194,20 +195,29 @@ fun TransportEffect.evaluate(role: CrossmixRole, p: Float, lengthMs: Float, out:
             out.gain = if (leaving) 1f - smooth(ramp(t, 0.4f, 1f)) else smooth(ramp(t, 0f, 0.6f))
         }
 
-        TransportEffect.SCRATCH -> {
-            // whole strokes only, so it starts and stops with the record at rest
-            val share = min(ScratchMaxMs / lengthMs, 0.6f)
-            val strokes = max(1, (share * lengthMs / ScratchStrokeMs).roundToInt())
-            val depth = min(ScratchDepthMs / lengthMs, 0.3f)
+        TransportEffect.SCRATCH, TransportEffect.SCRATCH_WASH -> {
+            val wash = this == TransportEffect.SCRATCH_WASH
+            // near the press and for a set time, whatever the length: late in a long fade the other song is already on top of it
+            val start = min(ScratchDelayMs / lengthMs, 0.15f)
+            val end = min((ScratchDelayMs + ScratchMaxMs) / lengthMs, 0.75f)
+            val strokes = max(1, ((end - start) * lengthMs / ScratchStrokeMs).roundToInt())
             if (leaving) {
-                // held on one spot and worked back and forth until it's gone
-                val e = t - (1f - share)
-                if (e > 0f) out.scratch(e + stroke(e, depth, strokes / share))
-                out.gain = 1f - smooth(ramp(t, 0.8f, 1f))
+                // held on one spot and worked back and forth, out in front, then cut
+                val e = t - start
+                if (e > 0f) out.scratch(e + stroke(min(e, end - start), ScratchDepthMs / lengthMs, strokes / (end - start)))
+                out.lowCutHz = sweepUp(ramp(t, start, start + 0.05f), 20f, 160f)
+                out.gain = 1f - smooth(ramp(t, end - 0.06f, end))
+                if (wash) {
+                    // the strokes fill a room as they go, and when the record is cut the room rings on over the next song
+                    out.reverbSend = 0.6f * smooth(ramp(t, start, start + (end - start) * 0.6f)) * (1f - ramp(t, end - 0.02f, end))
+                    out.reverbSize = 0.9f
+                    out.reverbFreeze = 0.6f * ramp(t, end - 0.02f, end) * (1f - ramp(t, end, 1f))
+                }
             } else {
-                // scratched in over its own first notes, always coming back to where the song is
-                if (t > 0f && t < share) out.scratch(stroke(t, depth, strokes / share))
-                out.gain = smooth(ramp(t, 0f, 0.25f))
+                // the next song waits underneath as the beat to scratch over, then steps up as the scratch is cut
+                out.gain = 0.35f * smooth(ramp(t, 0f, start)) + 0.65f * smooth(ramp(t, end - 0.1f, end + 0.05f))
+                // muffled underneath, it opens up out of the wash
+                if (wash) out.highCutHz = sweepUp(ramp(t, end - 0.15f, min(end + 0.15f, 1f)), 2_000f, FxParams.OpenHz)
             }
         }
     }

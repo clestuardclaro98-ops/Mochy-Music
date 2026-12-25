@@ -304,6 +304,9 @@ private fun redShape(effect: TransportEffect, u: Float, plain: Float): Float {
         TransportEffect.SPIN_8D -> plain + 0.14f * sin(u * 6f * PI.toFloat()) * bump(u, 0.5f, 0.4f)
         // quick strokes back and forth
         TransportEffect.SCRATCH -> plain + 0.22f * sin(u * 14f * PI.toFloat()) * bump(u, 0.5f, 0.32f)
+        // the strokes, then the long soft tail of the wash
+        TransportEffect.SCRATCH_WASH -> plain * 0.8f + 0.2f * smooth(((u - 0.3f) / 1.2f).coerceIn(0f, 1f)) +
+            0.22f * sin(u * 14f * PI.toFloat()) * bump(u, 0.35f, 0.26f)
     }
 }
 

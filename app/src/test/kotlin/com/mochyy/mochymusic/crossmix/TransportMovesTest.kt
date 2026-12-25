@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import com.mochyy.mochymusic.constants.TransportEffect
 import com.mochyy.mochymusic.playback.audio.CrossmixTransitionAudioProcessor
+import com.mochyy.mochymusic.playback.tailFade
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,6 +13,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -81,8 +83,30 @@ class TransportMovesTest {
         }
     }
 
-    private fun render(effect: TransportEffect, role: CrossmixRole, lengthMs: Float, seconds: Double): FloatArray {
+    // on a phone the effect is armed with up to three quarters of a second already sent ahead, and both songs play at once
+    @Test
+    fun `a scratch is heard over the next song, whatever the length`() {
         val rate = 44_100
+        for (effect in listOf(TransportEffect.SCRATCH, TransportEffect.SCRATCH_WASH)) for (lengthMs in listOf(2_000f, 5_000f, 10_000f)) {
+            val seconds = 1.0 + lengthMs / 1_000.0
+            val out = render(effect, CrossmixRole.Outgoing, lengthMs, seconds, armedLateMs = 750)
+            val next = render(effect, CrossmixRole.Incoming, lengthMs, seconds)
+            var heard = 0
+            for (i in 0 until (seconds * 16).toInt()) {
+                val from = i * rate / 16
+                val to = min(from + rate / 16, out.size)
+                val crossings = (from + 1 until to).count { (out[it] >= 0f) != (out[it - 1] >= 0f) }
+                val volume = tailFade(((i / 16f - 1f) * 1_000f / lengthMs).coerceIn(0f, 1f))
+                if (abs(crossings - 55) > 12 && rms(out, from, to) * volume > rms(next, from, to)) heard++
+            }
+            // in sixteenths of a second: at least half a second of it on a short fade, over a second on the rest
+            assertTrue("${effect.label} $lengthMs ms: only $heard sixteenths heard", heard >= if (lengthMs < 3_000f) 6 else 16)
+        }
+    }
+
+    private fun render(effect: TransportEffect, role: CrossmixRole, lengthMs: Float, seconds: Double, armedLateMs: Int = -1_000): FloatArray {
+        val rate = 44_100
+        val firstFrame = (1_000 + armedLateMs) * rate / 1_000
         val processor = CrossmixTransitionAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(rate, 2, C.ENCODING_PCM_16BIT))
         processor.flush()
@@ -105,7 +129,7 @@ class TransportMovesTest {
         val frames = (seconds * rate).toInt()
         val output = FloatArray(frames)
         val block = 1_024
-        var frame = 0
+        var frame = firstFrame
         var settled = false
         while (frame < frames) {
             val count = minOf(block, frames - frame)
@@ -116,7 +140,7 @@ class TransportMovesTest {
             }
             buffer.flip()
             // the controller fades the leaving side's tails out once the move is over, as here
-            if (role == CrossmixRole.Outgoing && frame >= 3 * rate && !settled) {
+            if (role == CrossmixRole.Outgoing && frame >= (1.0 + lengthMs / 1_000.0) * rate && !settled) {
                 processor.fadeOutNow()
                 settled = true
             }

@@ -357,6 +357,8 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
         // scratch: frames behind the live sound, gliding to the block's target so the pitch bends instead of stepping
         private var scratchBehind = 0.0
         private var scratchTarget = 0.0
+        // how much nearer the live sound the record is held because nothing older was recorded: the renderer runs ahead of what's heard, so a move can begin with its first moments already gone
+        private var scratchShift = 0.0
         private var deckFade = 1f
 
         private var delayFrames = 0.0
@@ -836,7 +838,10 @@ class CrossmixTransitionAudioProcessor : AudioProcessor {
                     deckSpeed = max(0.0, 1.0 - t * sqrt(t))
                 }
                 FxParams.Deck.Scratch -> {
-                    scratchTarget = p.deckAmount * s.mediaPerBeatMs * rate / 1_000.0
+                    if (deckMode != FxParams.Deck.Scratch) scratchShift = 0.0
+                    val wanted = p.deckAmount * s.mediaPerBeatMs * rate / 1_000.0
+                    scratchShift = max(scratchShift, wanted + delayFrames - (writeHead - 2).coerceAtLeast(0L))
+                    scratchTarget = max(0.0, wanted - scratchShift)
                     if (deckMode != FxParams.Deck.Scratch) { scratchBehind = scratchTarget; deckMode = FxParams.Deck.Scratch; deckFade = 0f }
                 }
             }
